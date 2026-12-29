@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>scrolls</id>
+    <version>0.1.0</version>
+    <title>Scrolls</title>
+    <authors>Nikolai Ponomarev</authors>
+    <owners>Raxta</owners>
+    <projectUrl>https://github.com/Raxta/scrolls</projectUrl>
+    <packageSourceUrl>https://github.com/Raxta/chocolatey-scrolls</packageSourceUrl>
+    <projectSourceUrl>https://github.com/Raxta/scrolls/tree/8a2d5f20b5a1abb975fbfcf2a50423a468ed8a53</projectSourceUrl>
+    <licenseUrl>https://github.com/Raxta/scrolls/blob/v0.1.0/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <docsUrl>https://github.com/Raxta/scrolls/tree/v0.1.0/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/Raxta/scrolls/issues</bugTrackerUrl>
+    <tags>scrolls tasks markdown mcp developer ai knowledge-base cli</tags>
+    <summary>Local task tracker and knowledge base for developers and AI agents</summary>
+    <description>Scrolls stores project data in local Markdown files and serves a web UI and two MCP endpoints.
+This Windows x64 package includes the official release ZIP and a separate launcher with its source.
+Chocolatey installs the program under its lib\scrolls\tools directory. Run scrolls start from a regular terminal to create a private profile in %LOCALAPPDATA%\Scrolls-Chocolatey. Stop the server and back up that profile before upgrading or uninstalling. The ZIP installation has its own profile.</description>
+    <releaseNotes>https://github.com/Raxta/scrolls/releases/tag/v0.1.0</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+    <file src="source\**" target="source" />
+  </files>
+</package>
