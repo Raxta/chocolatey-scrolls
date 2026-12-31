@@ -16,17 +16,17 @@ function Get-ScrollsFileSHA256([string]$Path) {
     try { return Get-ScrollsSHA256 $stream } finally { $stream.Dispose() }
 }
 
-$zip = Join-Path $PSScriptRoot 'scrolls-v0.1.0-windows-amd64.zip'
-$zipHash = '02823c5f43836696308260b1bc402ca14e1f812ec0138a890cf6291f649af75a'
-$exeHash = '208a5fa2c04fa9c0714c9494b6337fde790bb1ad3c2f4792fd583e6cfa84cf24'
-$dir = Join-Path $PSScriptRoot 'server'
-if (([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw 'Refusing redirected server directory.'
+$zip = Join-Path $PSScriptRoot 'scrolls-v0.1.2-windows-amd64.zip'
+$zipHash = 'b2bf9ae513e2ff6cd965ee8c8f37aa97b1600202c1f126a9dddfa8e1180c92cb'
+$exeHash = '48b760574e0049163cd233a11ba99b1e4205df7725c998ed6a3b734077868699'
+$target = Join-Path $PSScriptRoot 'scrolls.exe'
+$marker = Join-Path $PSScriptRoot 'scrolls.package'
+if (([IO.File]::GetAttributes($marker) -band [IO.FileAttributes]::ReparsePoint) -or
+    [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($marker)) -cne 'chocolatey') {
+    throw 'Invalid Scrolls package marker.'
 }
-$target = Join-Path $dir 'scrolls.exe'
-$launcher = Join-Path $PSScriptRoot 'scrolls.exe'
-if ((Get-ScrollsFileSHA256 $launcher) -ne '@launcherHash@') {
-    throw 'Scrolls launcher checksum mismatch.'
+if ([IO.File]::Exists((Join-Path $PSScriptRoot 'server\scrolls.exe'))) {
+    throw 'The previous Scrolls server is still installed. Check the Chocolatey upgrade log.'
 }
 
 # Keep the verified file open without share-write or share-delete until extraction ends.
@@ -41,8 +41,8 @@ try {
     try {
         # Extract only the signed release executable to a new file on the same volume.
         $entry = $archive.GetEntry('scrolls.exe')
-        if ($null -eq $entry -or $entry.Length -ne 19150848) { throw 'Unexpected Scrolls ZIP contents.' }
-        $temp = Join-Path $dir ([IO.Path]::GetRandomFileName() + '.tmp')
+        if ($null -eq $entry -or $entry.Length -ne 19167232) { throw 'Unexpected Scrolls ZIP contents.' }
+        $temp = Join-Path $PSScriptRoot ([IO.Path]::GetRandomFileName() + '.tmp')
         $output = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
         try {
             try {

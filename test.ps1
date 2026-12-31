@@ -1,27 +1,20 @@
-﻿# Exercise the staged package without touching Chocolatey, PATH or an existing profile.
+# Exercise the staged package without touching Chocolatey, PATH or an existing profile.
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [Parameter(Mandatory)][string]$WorkDir,
-    [switch]$CheckStopRetry,
-    [string]$Checkout
+    [Parameter(Mandatory)][string]$WorkDir
 )
 $ErrorActionPreference = 'Stop'
-if ($CheckStopRetry) {
-    if (-not $Checkout) { throw 'Provide -Checkout for the stop retry test.' }
-    $Checkout = (Resolve-Path -LiteralPath $Checkout).Path
-    $null = & (Join-Path $PSScriptRoot 'check-source.ps1') -Checkout $Checkout
-}
 $work = (New-Item -Type Directory -Path $WorkDir).FullName
 $Stage = (Resolve-Path -LiteralPath $Stage).Path
 $tools = Join-Path $work 'tools'
 Copy-Item -LiteralPath (Join-Path $Stage 'tools') -Destination $tools -Recurse
 $exe = Join-Path $tools 'scrolls.exe'
-$zip = Join-Path $tools 'scrolls-v0.1.0-windows-amd64.zip'
-$server = Join-Path $tools 'server\scrolls.exe'
+$zip = Join-Path $tools 'scrolls-v0.1.2-windows-amd64.zip'
+$marker = Join-Path $tools 'scrolls.package'
 $install = Join-Path $tools 'chocolateyInstall.ps1'
 $uninstall = Join-Path $tools 'chocolateyUninstall.ps1'
 $profileDir = Join-Path $work 'Scrolls-Chocolatey'
-$expected = '208a5fa2c04fa9c0714c9494b6337fde790bb1ad3c2f4792fd583e6cfa84cf24'
+$expected = '48b760574e0049163cd233a11ba99b1e4205df7725c998ed6a3b734077868699'
 $busy = '*busy or inaccessible*'
 
 function Assert-Refusal([scriptblock]$Action, [string]$Pattern) {
@@ -31,13 +24,15 @@ function Assert-Refusal([scriptblock]$Action, [string]$Pattern) {
     }
     throw "Expected refusal: $Pattern"
 }
-function Assert-Server {
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $server).Hash -ne $expected) {
+function Assert-Executable {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash -ne $expected) {
         throw 'Unexpected installed server checksum.'
     }
 }
 function Invoke-ScrollsChecked([int]$Code, [string[]]$Arguments) {
-    $text = & $exe @Arguments | Out-String
+    # Windows PowerShell wraps expected stderr output in ErrorRecord objects.
+    $ErrorActionPreference = 'Continue'
+    $text = & $exe @Arguments 2>&1 | Out-String
     if ($LASTEXITCODE -ne $Code) { throw "Unexpected exit $LASTEXITCODE for $Arguments" }
     return $text.Trim()
 }
@@ -54,10 +49,22 @@ try {
     $env:SCROLLS_LISTEN = '127.0.0.1:0'
     $env:SCROLLS_MAX_ARTIFACT_MB = '50'
     $env:SCROLLS_DATA_DIR = $null
+    if (Get-ChildItem -LiteralPath $tools -Recurse -File -Filter '*.exe') {
+        throw 'Unexpected executable outside the release ZIP.'
+    }
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($marker)) -cne 'chocolatey') {
+        throw 'Missing or incorrect package marker.'
+    }
+    [IO.File]::WriteAllText($marker, 'homebrew')
+    Assert-Refusal { & $install } '*Invalid Scrolls package marker*'
+    if (Test-Path -LiteralPath $exe) { throw 'Installed without Chocolatey mode.' }
+    [IO.File]::WriteAllText($marker, 'chocolatey')
+    Write-Output 'Invalid package marker refusal PASS'
+
     $bytes = [IO.File]::ReadAllBytes($zip)
     [IO.File]::WriteAllText($zip, 'invalid zip')
     Assert-Refusal { & $install } '*ZIP checksum mismatch*'
-    if (Test-Path -LiteralPath $server) { throw 'Extracted before verification.' }
+    if (Test-Path -LiteralPath $exe) { throw 'Extracted before verification.' }
     [IO.File]::WriteAllBytes($zip, $bytes)
     Write-Output 'Checksum refusal PASS'
 
@@ -69,26 +76,36 @@ try {
     if (-not $original.Contains($anchor)) { throw 'Missing move commit point.' }
     [IO.File]::WriteAllText($fault, $original.Replace($anchor, "throw 'Interrupted before move'"))
     Assert-Refusal { & $fault } 'Interrupted before move'
-    if (Test-Path -LiteralPath $server) { throw 'Published a partial server.' }
-    if (Get-ChildItem -LiteralPath (Split-Path $server) -Filter '*.tmp') { throw 'Incomplete extraction.' }
+    if (Test-Path -LiteralPath $exe) { throw 'Published a partial server.' }
+    if (Get-ChildItem -LiteralPath $tools -Filter '*.tmp') { throw 'Incomplete extraction.' }
     & $install
-    Assert-Server
+    Assert-Executable
     Write-Output 'Interruption before move and retry PASS'
     if (Test-Path -LiteralPath $profileDir) { throw 'Install initialized a user profile.' }
-    $null = Invoke-ScrollsChecked 5 @('status')
+    if ((Invoke-ScrollsChecked 0 @('--version')) -cne 'scrolls v0.1.2 (revision d4aa474386369b092efeadd4990477bf0b562dff)') {
+        throw 'Incorrect release version.'
+    }
+    if ((Invoke-ScrollsChecked 5 @('status')) -notlike '*scrolls start*') { throw 'Missing Chocolatey profile mode.' }
     $null = Invoke-ScrollsChecked 0 @('stop')
-    $time = [IO.File]::GetLastWriteTimeUtc($server)
+    foreach ($action in 'install','uninstall','rollback','update','update --check') {
+        if ((Invoke-ScrollsChecked 1 ($action.Split(' '))) -notlike '*choco upgrade scrolls*') {
+            throw "Missing Chocolatey guidance: $action"
+        }
+    }
+    if (Test-Path -LiteralPath $profileDir) { throw 'Profile created before start.' }
+    Write-Output 'Release revision, package commands and absent profile PASS'
+    $time = [IO.File]::GetLastWriteTimeUtc($exe)
 
     # Interrupt a private copy of the script just before the atomic replacement.
     $anchor = '[IO.File]::Replace($temp, $target, [NullString]::Value)'
     if (-not $original.Contains($anchor)) { throw 'Missing commit point.' }
     [IO.File]::WriteAllText($fault, $original.Replace($anchor, "throw 'Interrupted before replacement'"))
     Assert-Refusal { & $fault } 'Interrupted before replacement'
-    Assert-Server
-    if ([IO.File]::GetLastWriteTimeUtc($server) -ne $time) { throw 'Replaced before commit.' }
-    if (Get-ChildItem -LiteralPath (Split-Path $server) -Filter '*.tmp') { throw 'Incomplete extraction.' }
+    Assert-Executable
+    if ([IO.File]::GetLastWriteTimeUtc($exe) -ne $time) { throw 'Replaced before commit.' }
+    if (Get-ChildItem -LiteralPath $tools -Filter '*.tmp') { throw 'Incomplete extraction.' }
     & $install
-    Assert-Server
+    Assert-Executable
     Write-Output 'Interruption before replacement and retry PASS'
 
     $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -100,6 +117,7 @@ try {
     try {
         if ($first -notmatch '(?m)^Listen: 127\.0\.0\.1:(\d+)') { throw 'Missing port.' }
         $port = [int]$Matches[1]
+        if (-not $first.Contains("Data: $profileDir\data")) { throw 'Unexpected data location.' }
         if ((Invoke-ScrollsChecked 0 @('start')) -ne $first) { throw 'Duplicate start.' }
         if ((Invoke-ScrollsChecked 0 @('status')) -ne $first) { throw 'State changed.' }
         foreach ($name in 'bin','versions') {
@@ -117,46 +135,17 @@ try {
     if ($log.Contains($env:SCROLLS_AGENT_TOKEN) -or $log.Contains($env:SCROLLS_HARNESS_TOKEN)) { throw 'Token disclosure.' }
     if (-not $log.Contains('server stopped cleanly')) { throw 'No graceful shutdown.' }
     Write-Output 'Start failure, repeat start, status, busy refusal, clean shutdown and released port PASS'
+    Assert-Executable
+    if (Test-Path -LiteralPath (Join-Path $work 'Scrolls')) { throw 'Touched the ZIP profile.' }
     & $uninstall
-
-    if ($CheckStopRetry) {
-        # Compile an isolated test launcher. Never add fault switches to the package.
-        $source = Join-Path $work 'source'
-        Copy-Item -LiteralPath (Join-Path $Stage 'source') -Destination $source -Recurse
-        $main = Join-Path $source 'main_windows.go.txt'
-        $code = [IO.File]::ReadAllText($main)
-        $signal = 'windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(cmd.Process.Pid))'
-        if (-not $code.Contains($signal)) { throw 'Missing signal call.' }
-        $code = $code.Replace($signal, 'signalOnce(uint32(cmd.Process.Pid))')
-        $code += @'
-
-var first = true
-func signalOnce(pid uint32) error {
-    if first {
-        first = false
-        return windows.ERROR_INVALID_HANDLE
-    }
-    return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, pid)
-}
-'@
-        [IO.File]::WriteAllText($main, $code)
-        $retry = (New-Item -ItemType Directory -Path (Join-Path $work 'retry')).FullName
-        & (Join-Path $source 'build-launcher.ps1') -Checkout $Checkout -OutputDir $retry
-        Copy-Item -LiteralPath (Split-Path $server) -Destination $retry -Recurse
-        $exe = Join-Path $retry 'scrolls.exe'
-        $initial = Invoke-ScrollsChecked 0 @('start')
-        try {
-            $null = Invoke-ScrollsChecked 1 @('stop')
-            if ((Invoke-ScrollsChecked 0 @('status')) -ne $initial) { throw 'Lost running state.' }
-        } finally { $null = Invoke-ScrollsChecked 0 @('stop') }
-        $null = Invoke-ScrollsChecked 3 @('status')
-        $log = [IO.File]::ReadAllText((Join-Path $profileDir 'logs\server.log'))
-        if (-not $log.Contains('cannot request graceful shutdown')) { throw 'Expected signal failure.' }
-        Write-Output 'Signal failure, running state and successful stop retry PASS'
-    }
-
     Write-Output 'PASS'
 } finally {
     Pop-Location
-    foreach ($name in $previous.Keys) { [Environment]::SetEnvironmentVariable($name, $previous[$name]) }
+    foreach ($name in $previous.Keys) {
+        if ($null -eq $previous[$name]) {
+            if (Test-Path -LiteralPath "Env:$name") { Remove-Item -LiteralPath "Env:$name" }
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previous[$name])
+        }
+    }
 }

@@ -1,41 +1,54 @@
 VERIFICATION
 
-The package contains two separate programs. The Scrolls release signature covers
-the ZIP only. Review the package scripts and launcher source before using them.
+Scrolls 0.1.2 for Windows x64 contains one application executable. It is
+scrolls.exe inside the original release ZIP. The installer copies it unchanged
+to tools\scrolls.exe. Chocolatey generates its own command shim. The package
+adds a plain ASCII file, tools\scrolls.package, containing the word chocolatey
+without a newline. Review the package scripts before installation.
 
-1. Download these four files from the public release into an empty directory.
+1. Download the ZIP directly from the official release.
 
-https://github.com/Raxta/scrolls/releases/download/v0.1.0/scrolls-v0.1.0-windows-amd64.zip
-https://github.com/Raxta/scrolls/releases/download/v0.1.0/manifest.json
-https://github.com/Raxta/scrolls/releases/download/v0.1.0/manifest.json.sig
-https://github.com/Raxta/scrolls/releases/download/v0.1.0/SHA256SUMS
+https://github.com/Raxta/scrolls/releases/download/v0.1.2/scrolls-v0.1.2-windows-amd64.zip
 
-Compare Get-FileHash -Algorithm SHA256 on the download and the ZIP in tools.
 checksum type: SHA256
-checksum: 02823c5f43836696308260b1bc402ca14e1f812ec0138a890cf6291f649af75a
+checksum: b2bf9ae513e2ff6cd965ee8c8f37aa97b1600202c1f126a9dddfa8e1180c92cb
 
-2. Check the public key independently with the owner. Follow the release guide
-for GitHub Actions attestations and the ML-DSA-65 release signature.
-https://github.com/Raxta/scrolls/blob/v0.1.0/docs/release.md
-Use a clean checkout of https://github.com/Raxta/scrolls at
-8a2d5f20b5a1abb975fbfcf2a50423a468ed8a53 and run from its root:
+Extract the nupkg to a separate directory. From that directory, set
+$downloadDir to the absolute path of the download folder. Run in PowerShell:
 
-go run ./cmd/releasecheck v0.1.0 8a2d5f20b5a1abb975fbfcf2a50423a468ed8a53 windows-amd64 $downloadDir
+$name = 'scrolls-v0.1.2-windows-amd64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath "$downloadDir\$name", ".\tools\$name" | Format-List
 
-Stop if any check fails. The install script extracts only scrolls.exe to tools\server.
-SHA256 of that file: 208a5fa2c04fa9c0714c9494b6337fde790bb1ad3c2f4792fd583e6cfa84cf24
+Both hashes must match the checksum above. Stop if any check fails.
 
-3. Verify the separate tools\scrolls.exe launcher with @goVersion@ on Windows x64.
-Use the same clean source checkout as $checkout. Extract this nupkg to a new folder.
-Review the files under source. From the extracted package directory run:
+2. Download these three files into the same download folder as the ZIP.
 
-$out = (New-Item -Type Directory -Path .\verify).FullName
-& .\source\build-launcher.ps1 -Checkout $checkout -OutputDir $out
-Get-FileHash -Algorithm SHA256 -LiteralPath .\verify\scrolls.exe, .\tools\scrolls.exe
+https://github.com/Raxta/scrolls/releases/download/v0.1.2/manifest.json
+https://github.com/Raxta/scrolls/releases/download/v0.1.2/manifest.json.sig
+https://github.com/Raxta/scrolls/releases/download/v0.1.2/SHA256SUMS
 
-Both hashes must match.
-SHA256: @launcherHash@
+Verify the public key independently with the owner. Follow the release guide
+for GitHub Actions attestations and the ML-DSA-65 signature on the manifest.
+https://github.com/Raxta/scrolls/blob/v0.1.2/docs/release.md
 
-The launcher reuses the profile and control protocol from this release. The Go
-overlay changes only the launcher build. It does not modify the ZIP executable.
-The package includes the license and third-party notices from the release.
+Use a clean checkout of https://github.com/Raxta/scrolls at commit
+d4aa474386369b092efeadd4990477bf0b562dff and run from its root:
+
+go run -mod=readonly ./cmd/releasecheck v0.1.2 d4aa474386369b092efeadd4990477bf0b562dff windows-amd64 $downloadDir
+if ($LASTEXITCODE -ne 0) { throw 'Release verification failed' }
+
+The release signature authenticates the ZIP through the signed manifest.
+Review the nupkg and scripts separately.
+
+3. Check the executable without running it. Extract the verified download to
+a new directory. Run in PowerShell:
+
+$copy = (New-Item -ItemType Directory -Path "$downloadDir\verified").FullName
+Expand-Archive -LiteralPath "$downloadDir\$name" -DestinationPath $copy
+Get-FileHash -Algorithm SHA256 -LiteralPath "$copy\scrolls.exe" | Format-List
+
+SHA256 of scrolls.exe: 48b760574e0049163cd233a11ba99b1e4205df7725c998ed6a3b734077868699
+
+After installation, check the same hash at
+$env:ChocolateyInstall\lib\scrolls\tools\scrolls.exe.
+The package includes LICENSE.txt and THIRD_PARTY_NOTICES.txt from the ZIP.
